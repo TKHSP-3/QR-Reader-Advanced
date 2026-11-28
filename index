@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>受付QRリーダー</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+html,body{height:100%;margin:0}
+body{font-family:"Yu Gothic",sans-serif;background:#f5f5f5;display:flex}
+#left{flex:2;padding:12px;box-sizing:border-box;text-align:center}
+#right{flex:1;padding:12px;box-sizing:border-box;background:#fff;border-left:2px solid #ddd;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#reader{width:100%;max-width:640px;margin:10px auto}
+h1{font-size:20px;margin:6px 0}
+#wait{font-size:22px;color:#666}
+#done{display:none}
+#done .mark{font-size:64px;color:#1a8f3c}
+#done .big{font-size:28px;font-weight:bold}
+#done .num{font-size:24px;margin-top:10px}
+#done .name{font-size:30px;font-weight:bold;margin-top:12px}
+#done .info{font-size:18px;color:#333;margin-top:8px;line-height:1.6;text-align:left}
+#done .time{font-size:20px;color:#444;margin-top:6px}
+#done .cnt{font-size:16px;color:#888;margin-top:14px}
+#done.dup .mark{color:#c00}
+#done.dup .big{color:#c00}
+#staffbtn{position:fixed;right:6px;bottom:6px;font-size:12px;opacity:.5;padding:4px 8px}
+#err{display:none;font-size:22px;color:#c00;font-weight:bold}
+</style>
+</head>
+<body>
+<div id="left">
+  <h1>受付</h1>
+  <div id="reader"></div>
+  <div id="msg">カメラ起動中...</div>
+</div>
+<div id="right">
+  <button id="staffbtn" type="button">係用画面</button>
+  <div id="wait">QRコードを<br>かざしてください</div>
+  <div id="done">
+    <div class="mark">✅</div>
+    <div class="big" id="big">読み取りました</div>
+    <div class="num" id="num"></div>
+    <div class="name" id="name"></div>
+    <div class="info" id="info"></div>
+    <div class="time" id="time"></div>
+    <div class="cnt" id="cnt"></div>
+  </div>
+  <div id="err"></div>
+</div>
+
+<script>
+const SHOW_SEC = 7;          // 右の表示時間(秒)
+const SAME_QR_IGNORE_MS = 20000;  // 同じQRを続けて読んだときの無視時間
+let busy = false;
+let lastText = "", lastAt = 0, hideTimer = null, count = 0;
+
+const $ = id => document.getElementById(id);
+
+function showWait(){
+  $("wait").style.display = "block";
+  $("done").style.display = "none";
+  $("err").style.display = "none";
+  busy = false;
+}
+const bc = ("BroadcastChannel" in window) ? new BroadcastChannel("qr-reception") : null;
+function showDone(num, r){
+  count++;
+  $("done").className = (r && r.status === "dup") ? "dup" : "";
+  $("done").querySelector(".mark").textContent = (r && r.status === "dup") ? "✖" : "✅";
+  if (bc) { try { bc.postMessage({ type: "scan", at: Date.now(), r: r || null, num: num }); } catch(e) {} }
+  const esc = t => String(t == null ? "" : t);
+  $("name").textContent = r ? esc(r.name) + (r.kana ? "(" + esc(r.kana) + ")" : "") : "";
+  $("info").innerHTML = "";
+  if (r) {
+    [["中学校", r.school], ["参加希望", r.items], ["部活動体験", r.clubs]].forEach(p => {
+      if (!p[1]) return;
+      const d = document.createElement("div"); d.textContent = p[0] + ":" + esc(p[1]); $("info").appendChild(d);
+    });
+    $("big").textContent = r.status === "dup" ? "受付済みです" : "受付完了";
+    if (r.status === "dup") { const d = document.createElement("div"); d.textContent = "前回の受付: " + esc(r.time); $("info").appendChild(d); }
+  } else { $("big").textContent = "読み取りました"; }
+  const d = new Date();
+  $("num").textContent = num ? "受付番号 " + num : "";
+  $("time").textContent = (r && r.time) ? r.time : ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
+  $("cnt").textContent = "この画面での読み取り " + count + " 件";
+  $("wait").style.display = "none";
+  $("err").style.display = "none";
+  $("done").style.display = "block";
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(showWait, SHOW_SEC*1000);
+}
+function showErr(text){
+  $("err").textContent = text;
+  $("wait").style.display = "none";
+  $("done").style.display = "none";
+  $("err").style.display = "block";
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(showWait, SHOW_SEC*1000);
+}
+
+function onScanSuccess(text){
+  if (busy) return;
+  const now = Date.now();
+  if (text === lastText && now - lastAt < SAME_QR_IGNORE_MS) return;
+
+  let url;
+  try { url = new URL(text); } catch(e){ busy = true; showErr("URLではないQRコードです"); return; }
+  if (url.hostname !== "script.google.com"){ busy = true; showErr("受付用のQRコードではありません"); return; }
+
+  busy = true; lastText = text; lastAt = now;
+  const num = url.searchParams.get("id") || "";
+  try { localStorage.setItem("qr_gas", url.origin + url.pathname); } catch(e) {}
+
+  // v=2 が付いたQR: 先生のGASが結果を返す。<script>で呼ぶ方式(JSONP)で、情報を右に出す
+  if (url.searchParams.get("v") === "2") {
+    const cb = "cb_" + Date.now();
+    const u = new URL(url.href);
+    u.searchParams.set("format", "json");
+    u.searchParams.set("callback", cb);
+    const sc = document.createElement("script");
+    let done = false;
+    const end = () => { done = true; delete window[cb]; sc.remove(); };
+    window[cb] = r => {
+      if (done) return; end();
+      if (!r || r.status === "ng") { lastText = ""; showErr((r && r.message) || "受付できませんでした。係の者にお声がけください"); }
+      else showDone(num, r);
+    };
+    sc.onerror = () => { if (done) return; end(); lastText = ""; showErr("通信できませんでした。もう一度かざしてください"); };
+    setTimeout(() => { if (!done) { end(); lastText = ""; showErr("応答がありません。もう一度かざしてください"); } }, 15000);
+    sc.src = u.href;
+    document.body.appendChild(sc);
+    return;
+  }
+
+  // v=2 が無いQR: ウィンドウを開かずに、裏側でそのURLを呼ぶ(結果の中身は読めない方式)
+  fetch(url.href, { mode: "no-cors", cache: "no-store" })
+    .then(() => showDone(num))
+    .catch(() => { lastText = ""; showErr("通信できませんでした。もう一度かざしてください"); });
+}
+
+$("staffbtn").onclick = () => { window.open("staff.html", "qrstaff", "width=1100,height=800"); };
+
+const qr = new Html5Qrcode("reader");
+Html5Qrcode.getCameras().then(cams => {
+  if (cams.length > 0){
+    $("msg").textContent = "";
+    qr.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, onScanSuccess)
+      .catch(() => qr.start(cams[0].id, { fps: 10, qrbox: 250 }, onScanSuccess));
+  } else { $("msg").textContent = "カメラが見つかりません"; }
+}).catch(err => { $("msg").textContent = "カメラ起動エラー"; console.error(err); });
+</script>
+</body>
+</html>
