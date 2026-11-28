@@ -10,7 +10,7 @@
 //      → フォーム送信時の自動実行が、無ければ設定される
 //      → すでに申込がある行に、受付番号が入る
 //   3. デプロイ → デプロイを管理 → 新バージョン(初めてなら、新しいデプロイ → ウェブアプリ
-//      次のユーザーとして実行: 自分 / アクセスできるユーザー: 全員)
+//      次のユーザーとして実行: 自分 / アクセスできるユーザー: 所属の教職員)
 //
 // 決まっていること:
 //   ・受付番号は 連番+ランダム(例 No-0001-K7Q2)。列に書いて固定するので、並び替えてもずれない
@@ -22,56 +22,81 @@
 const BASE_URL = '';
 // 回答シートの名前。空なら、いちばん左のシートを使う
 const SHEET_NAME = '';
-
-// メールに入る学校名(ここを、自分の学校名に書き換える)
+// メールに入る学校名(ここを、自分の学校名に書き換える)。件名では「高等学校」を「高校」と表記する。
 const SCHOOL_NAME = '○○高等学校';
 
 const DONE_LABEL = '入場済';
 const ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-// ---- 見出しの探し方(見出しの文字の一部で探す。無ければ、従来の列の位置を使う) ----
+// 見出しを名前で探す。見つからない列や候補が複数の列は 0 を返す。
 const COLS = {
-  email:  { label: 'メール',     fallback: 2 },
-  name:   { label: 'お名前',     fallback: 3 },
-  kana:   { label: 'ふりがな',   fallback: 4 },
-  school: { label: '中学校',     fallback: 6 },
-  items:  { label: '参加希望',   fallback: 8 },
-  clubs:  { label: '部活動体験', fallback: 9 },
-  id:     { label: '受付番号',   fallback: 0 },   // 受付番号・受付状況・受付時刻は、見出しだけで探す
-  status: { label: '受付状況',   fallback: 0 },   // (見出しが無ければ、右端に作る)
-  time:   { label: '受付時刻',   fallback: 0 }
+  email:  ['メールアドレス', 'メール', 'Email', 'E-mail'],
+  name:   ['お名前', '名前', '氏名', '参加者のお名前', '参加者氏名'],
+  kana:   ['ふりがな', 'フリガナ', '氏名ふりがな', '氏名フリガナ'],
+  school: ['中学校名', '中学校', '在籍中学校名', '在籍中学校', '出身中学校名'],
+  items:  ['参加希望', '参加希望項目'],
+  clubs:  ['部活動体験', '部活動体験希望', '部活動体験希望種目'],
+  id:     ['受付番号'],
+  status: ['受付状況'],
+  time:   ['受付時刻']
 };
+const TRACKED_COLS = ['id', 'status', 'time'];
 
 function sheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   return SHEET_NAME ? ss.getSheetByName(SHEET_NAME) : ss.getSheets()[0];
 }
 
-// 列の位置(1始まり)を調べる。無ければ 0
+function normalizeHeader_(value) {
+  // 空白とカギ括弧(「」『』【】)を無視して比べる
+  return String(value).normalize('NFKC').replace(/[\s「」『』【】]/g, '').toLowerCase();
+}
+
+// 中学校・参加希望・部活動体験は、見出しが「その言葉で始まる」場合も読む(例: 部活動体験(複数選択可))
+const LOOSE_COLS = ['school', 'items', 'clubs'];
+
+function headerMatches_(label, aliases, loose) {
+  return aliases.some(alias => {
+    const key = normalizeHeader_(alias);
+    return label === key || label.startsWith(key + '(') || (loose && label.startsWith(key));
+  });
+}
+
 function cols_(sheet) {
   const lastCol = Math.max(sheet.getLastColumn(), 1);
-  const head = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const head = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(normalizeHeader_);
   const c = {};
-  Object.keys(COLS).forEach(k => {
-    const i = head.findIndex(h => h.indexOf(COLS[k].label) >= 0);
-    c[k] = i >= 0 ? i + 1 : (COLS[k].fallback && COLS[k].fallback <= lastCol ? COLS[k].fallback : 0);
+  Object.keys(COLS).forEach(key => {
+    const matches = [];
+    head.forEach((label, i) => {
+      const matched = TRACKED_COLS.includes(key)
+        ? label === normalizeHeader_(COLS[key][0])
+        : headerMatches_(label, COLS[key], LOOSE_COLS.includes(key));
+      if (matched) matches.push(i + 1);
+    });
+    if (TRACKED_COLS.includes(key) && matches.length > 1) {
+      throw new Error('見出し「' + COLS[key][0] + '」が複数あります。1列にしてください。');
+    }
+    c[key] = matches.length === 1 ? matches[0] : 0;
   });
-  // 受付番号は、見出しがあるときだけ(従来の位置の代わりは使わない)
-  const iid = head.findIndex(h => h.indexOf('受付番号') >= 0);
-  c.id = iid >= 0 ? iid + 1 : 0;
   return c;
 }
 
-// 列が無ければ、右端に作る
+function requireName_(c) {
+  if (!c.name) throw new Error('「お名前」または「名前」の列を1列だけ用意してください。');
+}
+
 function ensureCols_(sheet) {
-  ['id', 'status', 'time'].forEach(k => {
-    const c = cols_(sheet);
-    if (!c[k]) {
+  const c = cols_(sheet);
+  requireName_(c);
+  TRACKED_COLS.forEach(key => {
+    if (!c[key]) {
       const col = sheet.getLastColumn() + 1;
-      sheet.getRange(1, col).setValue(COLS[k].label);
+      sheet.getRange(1, col).setValue(COLS[key][0]);
+      c[key] = col;
     }
   });
-  return cols_(sheet);
+  return c;
 }
 
 // 次の受付番号を作る(連番+ランダム4文字)
@@ -108,11 +133,12 @@ function setup() {
     // すでに申込がある行で、受付番号が空の行に、番号を入れる
     const n = sheet.getLastRow() - 1;
     for (let r = 2; r <= n + 1; r++) {
-      if (!sheet.getRange(r, c.name).getValue() && !sheet.getRange(r, c.email).getValue()) continue;
+      if (!sheet.getRange(r, c.name).getValue() && !(c.email && sheet.getRange(r, c.email).getValue())) continue;
       if (!String(sheet.getRange(r, c.id).getValue()).trim()) {
         sheet.getRange(r, c.id).setValue(nextId_(sheet, c));
       }
     }
+    SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
@@ -139,6 +165,7 @@ function sendQRCode(e) {
       id = nextId_(sheet, c);
       sheet.getRange(row, c.id).setValue(id);
     }
+    SpreadsheetApp.flush();
   } finally {
     lock.releaseLock();
   }
@@ -146,6 +173,7 @@ function sendQRCode(e) {
   const c2 = cols_(sheet);
   const val = k => (c2[k] ? sheet.getRange(row, c2[k]).getValue() : '');
   const email = val('email');
+  if (!c2.email) throw new Error('「メールアドレス」の列を1列だけ用意してください。');
   if (!email) return;
   const name = val('name');
   const club = val('items');
@@ -174,7 +202,7 @@ function sendQRCode(e) {
 
   MailApp.sendEmail({
     to: email,
-    subject: '【' + SCHOOL_NAME + '】受付QRコードのご案内',
+    subject: '【' + SCHOOL_NAME.replace(/高等学校$/, '高校') + '】受付QRコードのご案内',
     htmlBody: htmlBody
   });
 }
@@ -228,7 +256,7 @@ function checkin_(id) {
   try {
     const sheet = sheet_();
     const c = cols_(sheet);
-    if (!c.id || !c.status || !c.time) return { status: 'ng', message: '台帳の準備ができていません(setup を実行してください)' };
+    if (!c.id || !c.status || !c.time || !c.name) return { status: 'ng', message: '台帳の準備ができていません(setup を実行してください)' };
     const n = sheet.getLastRow() - 1;
     if (n < 1) return { status: 'ng', message: '申込がありません' };
     const lastCol = sheet.getLastColumn();
@@ -245,9 +273,11 @@ function checkin_(id) {
       if (already) {
         time = fmtTime_(get(row, 'time'));
       } else {
-        time = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'MM/dd HH:mm');
+        const now = new Date();
+        sheet.getRange(sheetRow, c.time).setNumberFormat('MM/dd HH:mm').setValue(now);
         sheet.getRange(sheetRow, c.status).setValue(DONE_LABEL);
-        sheet.getRange(sheetRow, c.time).setNumberFormat('@').setValue(time);
+        SpreadsheetApp.flush();
+        time = fmtTime_(now);
       }
       return {
         status: already ? 'dup' : 'ok',
@@ -272,6 +302,7 @@ function checkin_(id) {
 function dataAll_() {
   const sheet = sheet_();
   const c = cols_(sheet);
+  requireName_(c);
   const n = sheet.getLastRow() - 1;
   const rows = [];
   let checked = 0;
