@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>係用画面</title>
+<style>
+body{font-family:"Yu Gothic",sans-serif;margin:0;background:#f5f5f5}
+header{background:#1976d2;color:#fff;padding:8px 14px;font-size:18px}
+#wrap{display:flex;gap:12px;padding:12px;flex-wrap:wrap}
+.box{background:#fff;border-radius:8px;padding:12px}
+#cam{flex:1 1 320px;max-width:480px}
+video{width:100%;background:#000;border-radius:6px}
+#latest{flex:1 1 320px}
+#latest .nm{font-size:30px;font-weight:bold}
+#latest .st{font-size:18px;font-weight:bold}
+#latest.dup .st{color:#c00}
+#latest.ok .st{color:#1a8f3c}
+#latest .ln{font-size:18px;margin-top:6px}
+#stats{display:flex;gap:10px;flex:1 1 100%}
+#stats div{flex:1;text-align:center;background:#fff;border-radius:8px;padding:10px}
+#stats .v{font-size:36px;font-weight:bold}
+#stats .l{font-size:14px;color:#555}
+#list{flex:1 1 100%;overflow:auto;max-height:55vh}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid #ddd;padding:5px 8px;text-align:left;white-space:nowrap}
+th{background:#eee;position:sticky;top:0}
+tr.done td{background:#e8f5e9}
+#setup{padding:12px}
+#msg{color:#c00;padding:0 12px}
+</style></head><body>
+<header>係用画面(カメラ・直近の受付・集計・一覧)</header>
+<div id="setup" style="display:none">
+  受付用GASのURL(末尾 /exec)を貼ってください:<br>
+  <input id="gasin" style="width:80%;font-size:16px"> <button id="gasbtn">決定</button>
+</div>
+<div id="msg"></div>
+<div id="wrap">
+  <div class="box" id="cam"><video id="v" autoplay playsinline muted></video><div id="vmsg" style="font-size:13px;color:#666">カメラ(見るだけ。読み取りはPCの画面)</div></div>
+  <div class="box" id="latest"><div class="st">まだ受付がありません</div></div>
+  <div id="stats">
+    <div><div class="v" id="s1">-</div><div class="l">総申込数</div></div>
+    <div><div class="v" id="s2" style="color:green">-</div><div class="l">受付済</div></div>
+    <div><div class="v" id="s3" style="color:red">-</div><div class="l">未受付</div></div>
+    <div><div class="v" id="s4" style="color:#ff6f00">-</div><div class="l">受付率</div></div>
+  </div>
+  <div class="box" id="list"><table><thead><tr><th>受付番号</th><th>お名前</th><th>ふりがな</th><th>中学校</th><th>参加希望</th><th>部活動体験</th><th>状況</th><th>時刻</th></tr></thead><tbody id="tb"></tbody></table></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const INTERVAL = 10000;   // 集計・一覧の更新間隔(10秒)
+let gas = "";
+try { gas = localStorage.getItem("qr_gas") || ""; } catch(e) {}
+
+// ---- カメラ(見るだけ) ----
+navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+  .then(s => { $("v").srcObject = s; })
+  .catch(e => { $("vmsg").textContent = "カメラが映りません: " + e.name; });
+
+// ---- PCの読み取り結果を、すぐ受け取る(同じブラウザ内) ----
+function showLatest(r) {
+  const box = $("latest");
+  box.className = "box " + (r && r.status === "dup" ? "dup" : "ok");
+  box.innerHTML = "";
+  const add = (cls, t) => { const d = document.createElement("div"); d.className = cls; d.textContent = t; box.appendChild(d); };
+  if (!r) { add("st", "読み取りました"); return; }
+  add("st", r.status === "dup" ? "受付済みの再読み取り" : "受付完了");
+  add("nm", (r.name || "") + (r.kana ? "(" + r.kana + ")" : ""));
+  if (r.school) add("ln", "中学校: " + r.school);
+  if (r.items) add("ln", "参加希望: " + r.items);
+  if (r.clubs) add("ln", "部活動体験: " + r.clubs);
+  add("ln", (r.status === "dup" ? "前回の受付: " : "受付時刻: ") + (r.time || ""));
+}
+if ("BroadcastChannel" in window) {
+  new BroadcastChannel("qr-reception").onmessage = ev => {
+    if (ev.data && ev.data.type === "scan") { showLatest(ev.data.r); load(); }
+  };
+}
+
+// ---- 集計と一覧(GASから、10秒ごと) ----
+function render(d) {
+  $("s1").textContent = d.total; $("s2").textContent = d.checked;
+  $("s3").textContent = d.remaining; $("s4").textContent = d.rate + "%";
+  const tb = $("tb"); tb.innerHTML = "";
+  d.rows.forEach(r => {
+    const tr = document.createElement("tr");
+    if (r.status === "入場済") tr.className = "done";
+    [r.id, r.name, r.kana, r.school, r.items, r.clubs, r.status, r.time].forEach(t => {
+      const td = document.createElement("td"); td.textContent = t || ""; tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+}
+function load() {
+  // 読み取り画面が先ほど保存した受付用URLも、取得のたびに確認する。
+  try { gas = localStorage.getItem("qr_gas") || gas; } catch(e) {}
+  if (!gas) { $("setup").style.display = "block"; return; }
+  $("setup").style.display = "none";
+  const cb = "cb_" + Date.now(), sc = document.createElement("script");
+  let done = false;
+  const end = () => { done = true; delete window[cb]; sc.remove(); };
+  window[cb] = d => { if (done) return; end(); $("msg").textContent = ""; render(d); };
+  sc.onerror = () => { if (done) return; end(); $("msg").textContent = "集計を取得できませんでした。GASのURLと公開設定を確認してください"; };
+  setTimeout(() => { if (!done) { end(); $("msg").textContent = "集計の応答がありません"; } }, 15000);
+  sc.src = gas + "?mode=data&callback=" + cb;
+  document.body.appendChild(sc);
+}
+$("gasbtn").onclick = () => {
+  const v = $("gasin").value.trim();
+  if (!/^https:\/\/script\.google\.com\//.test(v)) { $("msg").textContent = "script.google.com のURLを貼ってください"; return; }
+  gas = v.split("?")[0]; try { localStorage.setItem("qr_gas", gas); } catch(e) {}
+  load();
+};
+load();
+setInterval(load, INTERVAL);
+</script></body></html>
