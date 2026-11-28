@@ -33,6 +33,7 @@ h1{font-size:20px;margin:6px 0}
   <h1>受付</h1>
   <div id="reader"></div>
   <div id="msg">カメラ起動中...</div>
+  <div id="camsel" style="display:none;margin-top:6px"><label style="font-size:13px;color:#555">カメラ: <select id="camlist"></select></label></div>
 </div>
 <div id="right">
   <button id="staffbtn" type="button">係用画面</button>
@@ -142,12 +143,34 @@ function onScanSuccess(text){
 $("staffbtn").onclick = () => { window.open("staff.html", "qrstaff", "width=1100,height=800"); };
 
 const qr = new Html5Qrcode("reader");
+const camCfg = { fps: 10, qrbox: 250 };
+
+function saveCam(id){ try { localStorage.setItem("qr_cam", id); } catch(e) {} }
+function loadCam(){ try { return localStorage.getItem("qr_cam") || ""; } catch(e) { return ""; } }
+
+// 指定したカメラで開始する(切り替えのときは、いったん止めてから)
+function startCam(id){
+  const go = () => qr.start(id, camCfg, onScanSuccess).then(() => { saveCam(id); $("msg").textContent = ""; })
+    .catch(() => { $("msg").textContent = "このカメラは使えませんでした。別のカメラを選んでください"; });
+  return qr.isScanning ? qr.stop().then(go, go) : go();
+}
+
 Html5Qrcode.getCameras().then(cams => {
-  if (cams.length > 0){
-    $("msg").textContent = "";
-    qr.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, onScanSuccess)
-      .catch(() => qr.start(cams[0].id, { fps: 10, qrbox: 250 }, onScanSuccess));
-  } else { $("msg").textContent = "カメラが見つかりません"; }
+  if (cams.length === 0){ $("msg").textContent = "カメラが見つかりません"; return; }
+  // 一覧(複数あるときだけ表示)
+  const sel = $("camlist");
+  cams.forEach((c, k) => {
+    const o = document.createElement("option");
+    o.value = c.id; o.textContent = c.label || ("カメラ " + (k + 1)); sel.appendChild(o);
+  });
+  if (cams.length > 1) $("camsel").style.display = "block";
+  // 最初のカメラ: 前に選んだもの → 背面と分かるもの → 一覧の先頭(PCでは通常、画面の上のカメラ)
+  const saved = loadCam();
+  const back = cams.find(c => /back|rear|environment|背面/i.test(c.label || ""));
+  const first = (cams.find(c => c.id === saved) || back || cams[0]).id;
+  sel.value = first;
+  sel.onchange = () => startCam(sel.value);
+  startCam(first);
 }).catch(err => { $("msg").textContent = "カメラ起動エラー"; console.error(err); });
 </script>
 </body>
