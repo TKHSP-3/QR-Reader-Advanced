@@ -50,9 +50,19 @@ let gas = "";
 try { gas = localStorage.getItem("qr_gas") || ""; } catch(e) {}
 
 // ---- カメラ(見るだけ) ----
-navigator.mediaDevices.getUserMedia({ video: true, audio: false })
-  .then(s => { $("v").srcObject = s; })
-  .catch(e => { $("vmsg").textContent = "カメラが映りません: " + e.name; });
+// 読み取り画面が使ったカメラを、できるだけ同じものにする(覚えていなければ、背面カメラ)
+let camId = "";
+try { camId = localStorage.getItem("qr_cam") || ""; } catch(e) {}
+const tries = [];
+if (camId) tries.push({ video: { deviceId: { exact: camId } }, audio: false });
+tries.push({ video: { facingMode: "environment" }, audio: false });
+tries.push({ video: true, audio: false });
+(function openCam(i) {
+  if (i >= tries.length) { $("vmsg").textContent = "カメラが映りません"; return; }
+  navigator.mediaDevices.getUserMedia(tries[i])
+    .then(s => { $("v").srcObject = s; })
+    .catch(() => openCam(i + 1));
+})(0);
 
 // ---- PCの読み取り結果を、すぐ受け取る(同じブラウザ内) ----
 function showLatest(r) {
