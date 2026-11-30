@@ -25,7 +25,8 @@ h1{font-size:20px;margin:6px 0}
 #done.dup .mark{color:#c00}
 #done.dup .big{color:#c00}
 #right>div{zoom:var(--z,1)}
-#zbtns{position:fixed;right:90px;bottom:6px;opacity:.5}
+#left>*{zoom:var(--zl,1)}
+#zbtns{position:fixed;right:90px;bottom:6px;white-space:nowrap;opacity:.5}
 #zbtns button{font-size:12px;padding:4px 8px}
 #staffbtn{position:fixed;right:6px;bottom:6px;font-size:12px;opacity:.5;padding:4px 8px}
 #err{display:none;font-size:22px;color:#c00;font-weight:bold}
@@ -39,7 +40,7 @@ h1{font-size:20px;margin:6px 0}
   <div id="camsel" style="display:none;margin-top:6px"><label style="font-size:13px;color:#555">カメラ: <select id="camlist"></select></label></div>
 </div>
 <div id="right">
-  <div id="zbtns" style="zoom:1"><button id="zm" type="button">右を小さく</button> <button id="zp" type="button">右を大きく</button></div>
+  <div id="zbtns" style="zoom:1"><button id="lm" type="button">左を小さく</button> <button id="lp" type="button">左を大きく</button> <button id="zm" type="button">右を小さく</button> <button id="zp" type="button">右を大きく</button></div>
   <button id="staffbtn" type="button">係用画面</button>
   <div id="wait">QRコードを<br>かざしてください</div>
   <div id="done">
@@ -150,6 +151,12 @@ function setZ(v){ zs = Math.max(0.6, Math.min(2.5, v)); document.documentElement
 setZ(zs);
 $("zp").onclick = () => setZ(zs + 0.25);
 $("zm").onclick = () => setZ(zs - 0.25);
+let zl = 1;
+try { zl = parseFloat(localStorage.getItem("qr_zoom_l")) || 1; } catch(e) {}
+function setL(v){ zl = Math.max(0.6, Math.min(2.5, v)); document.documentElement.style.setProperty("--zl", zl); try { localStorage.setItem("qr_zoom_l", zl); } catch(e) {} }
+setL(zl);
+$("lp").onclick = () => setL(zl + 0.25);
+$("lm").onclick = () => setL(zl - 0.25);
 $("staffbtn").onclick = () => { window.open("staff.html", "qrstaff", "width=1100,height=800"); };
 
 const qr = new Html5Qrcode("reader");
