@@ -2,29 +2,42 @@
 <html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>係用画面</title>
 <style>
-body{font-family:"Yu Gothic",sans-serif;margin:0;background:#f5f5f5}
-header{background:#1976d2;color:#fff;padding:8px 14px;font-size:18px}
-#wrap{display:flex;gap:12px;padding:12px;flex-wrap:wrap}
-.box{background:#fff;border-radius:8px;padding:12px}
-#cam{flex:1 1 320px;max-width:480px}
-video{width:100%;background:#000;border-radius:6px}
-#latest{flex:1 1 320px}
-#latest .nm{font-size:30px;font-weight:bold}
-#latest .st{font-size:18px;font-weight:bold}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{font-family:"Yu Gothic","Meiryo",sans-serif;margin:0;background:#eef1f5;display:flex;flex-direction:column}
+header{background:#1976d2;color:#fff;padding:8px 16px;font-size:18px;flex:0 0 auto}
+#setup{padding:10px 16px;flex:0 0 auto}
+#msg{color:#c00;padding:0 16px;flex:0 0 auto}
+#wrap{flex:1 1 auto;min-height:0;display:flex;gap:12px;padding:12px}
+.box{background:#fff;border-radius:10px;padding:12px}
+#leftcol{flex:0 0 34%;min-width:340px;display:flex;flex-direction:column;gap:12px;min-height:0}
+#rightcol{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:12px;min-height:0}
+#cam{flex:0 0 auto}
+video{width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;border-radius:6px;display:block}
+#vmsg{font-size:12px;color:#666;margin-top:4px}
+#latest{flex:1 1 auto;min-height:0;overflow:auto}
+#latest .nm{font-size:34px;font-weight:bold;line-height:1.25}
+#latest .st{font-size:20px;font-weight:bold}
 #latest.dup .st{color:#c00}
 #latest.ok .st{color:#1a8f3c}
-#latest .ln{font-size:18px;margin-top:6px}
-#stats{display:flex;gap:10px;flex:1 1 100%}
-#stats div{flex:1;text-align:center;background:#fff;border-radius:8px;padding:10px}
-#stats .v{font-size:36px;font-weight:bold}
-#stats .l{font-size:14px;color:#555}
-#list{flex:1 1 100%;overflow:auto;max-height:55vh}
-table{border-collapse:collapse;width:100%;font-size:15px}
-th,td{border-bottom:1px solid #ddd;padding:5px 8px;text-align:left;white-space:nowrap}
-th{background:#eee;position:sticky;top:0}
+#latest .ln{font-size:19px;margin-top:8px;line-height:1.4}
+#stats{display:flex;gap:10px;flex:0 0 auto}
+#stats>div{flex:1;text-align:center;background:#fff;border-radius:10px;padding:8px 6px}
+#stats .v{font-size:44px;font-weight:bold;line-height:1.1}
+#stats .l{font-size:15px;color:#555}
+#list{flex:1 1 auto;min-height:0;overflow:auto;padding:0}
+table{border-collapse:collapse;width:100%;font-size:17px}
+th,td{border-bottom:1px solid #e3e3e3;padding:7px 10px;text-align:left;vertical-align:top}
+td.nw,th.nw{white-space:nowrap}
+th{background:#eceff3;position:sticky;top:0;font-size:15px}
 tr.done td{background:#e8f5e9}
-#setup{padding:12px}
-#msg{color:#c00;padding:0 12px}
+/* 狭い画面(縦向きなど)では、縦に並べる */
+@media (max-width: 1000px){
+  html,body{height:auto}
+  #wrap{flex-direction:column}
+  #leftcol{flex:0 0 auto;min-width:0}
+  #list{max-height:60vh}
+}
 </style></head><body>
 <header>係用画面(カメラ・直近の受付・集計・一覧)</header>
 <div id="setup" style="display:none">
@@ -33,15 +46,19 @@ tr.done td{background:#e8f5e9}
 </div>
 <div id="msg"></div>
 <div id="wrap">
-  <div class="box" id="cam"><video id="v" autoplay playsinline muted></video><div id="vmsg" style="font-size:13px;color:#666">カメラ(見るだけ。読み取りはPCの画面)</div></div>
-  <div class="box" id="latest"><div class="st">まだ受付がありません</div></div>
-  <div id="stats">
-    <div><div class="v" id="s1">-</div><div class="l">総申込数</div></div>
-    <div><div class="v" id="s2" style="color:green">-</div><div class="l">受付済</div></div>
-    <div><div class="v" id="s3" style="color:red">-</div><div class="l">未受付</div></div>
-    <div><div class="v" id="s4" style="color:#ff6f00">-</div><div class="l">受付率</div></div>
+  <div id="leftcol">
+    <div class="box" id="cam"><video id="v" autoplay playsinline muted></video><div id="vmsg">カメラ(見るだけ。読み取りはPCの画面)</div></div>
+    <div class="box" id="latest"><div class="st">まだ受付がありません</div></div>
   </div>
-  <div class="box" id="list"><table><thead><tr><th>受付番号</th><th>お名前</th><th>ふりがな</th><th>中学校</th><th>参加希望</th><th>部活動体験</th><th>状況</th><th>時刻</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <div id="rightcol">
+    <div id="stats">
+      <div><div class="v" id="s1">-</div><div class="l">総申込数</div></div>
+      <div><div class="v" id="s2" style="color:green">-</div><div class="l">受付済</div></div>
+      <div><div class="v" id="s3" style="color:red">-</div><div class="l">未受付</div></div>
+      <div><div class="v" id="s4" style="color:#ff6f00">-</div><div class="l">受付率</div></div>
+    </div>
+    <div class="box" id="list"><table><thead><tr><th class="nw">受付番号</th><th class="nw">お名前</th><th class="nw">ふりがな</th><th class="nw">中学校</th><th>参加希望</th><th class="nw">部活動体験</th><th class="nw">状況</th><th class="nw">時刻</th></tr></thead><tbody id="tb"></tbody></table></div>
+  </div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
@@ -92,8 +109,10 @@ function render(d) {
   d.rows.forEach(r => {
     const tr = document.createElement("tr");
     if (r.status === "入場済") tr.className = "done";
-    [r.id, r.name, r.kana, r.school, r.items, r.clubs, r.status, r.time].forEach(t => {
-      const td = document.createElement("td"); td.textContent = t || ""; tr.appendChild(td);
+    [r.id, r.name, r.kana, r.school, r.items, r.clubs, r.status, r.time].forEach((t, k) => {
+      const td = document.createElement("td"); td.textContent = t || "";
+      if (k !== 4) td.className = "nw";   // 参加希望だけ、長いときに折り返す
+      tr.appendChild(td);
     });
     tb.appendChild(tr);
   });
